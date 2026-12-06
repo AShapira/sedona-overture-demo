@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--s3", action="store_true", help="Use explicitly configured test S3 destination")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    defaults = {"MEDIUM_STATE_CODES": '["AA"]',
+    defaults = {"REGION_PRESETS": '[{"name":"fixture","state_codes":["AA"]}]', "DEFAULT_REGION_PRESET": "fixture",
                 "SMALL_CITIES": '[{"name":"Fixture City","state_code":"AA"}]',
                 "MEDIUM_SAMPLE_LIMIT": "20", "SMALL_SAMPLE_LIMIT": "10", "MAP_FEATURE_LIMIT": "5",
                 "DERIVED_OUTPUT_MODE": "local", "SEDONA_SPARK_LOCAL_CORES": "2",

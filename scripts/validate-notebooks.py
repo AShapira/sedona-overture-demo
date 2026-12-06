@@ -46,7 +46,7 @@ def worker(number, destination, timeout, land_water_tile_degrees=2.0):
     for cell in notebook.cells:
         if cell.cell_type == "code":
             cell.source = assignments(cell.source, {
-                "REGION_PRESET": repr("medium" if number == 17 else "large"), "INCLUDE_TERRITORIAL_WATERS": "True",
+                "INCLUDE_TERRITORIAL_WATERS": "True",
                 "BASEMAP_MODE": repr("none"), "OVERWRITE": "False",
                 "OUTPUT_PATH": "Path('/results/exports/region_ports.geoparquet')",
                 "WRITE_ROADS": "True",
@@ -60,10 +60,14 @@ def worker(number, destination, timeout, land_water_tile_degrees=2.0):
         notebook.cells.append(nbformat.v4.new_code_cell(
             "from notebook_validation import verify_land_water_samples\n"
             "display(verify_land_water_samples(water, restored_water, region_bounds, '/results'))"))
+    selection_cell = nbformat.v4.new_code_cell(
+        'display({"application/json": {"region_preset": settings.region_preset, '
+        '"region_state_codes": list(settings.region_state_codes)}}, raw=True)')
+    notebook.cells.append(selection_cell)
     initial = hashes()
     report = {"notebook": path.name, "source_hashes": initial, "status": "running",
               "configuration": {k: v for k, v in os.environ.items() if k.startswith(
-                  ("SEDONA_", "OVERTURE_", "MEDIUM_", "LARGE_", "SMALL_", "MAP_FEATURE_", "DERIVED_", "WRITE_DERIVED"))}}
+                  ("SEDONA_", "OVERTURE_", "MEDIUM_SAMPLE_", "DEFAULT_REGION_PRESET", "REGION_PRESETS", "SMALL_", "MAP_FEATURE_", "DERIVED_", "WRITE_DERIVED"))}}
     started = time.monotonic()
     def progress(cell, cell_index, **kwargs):
         event = {"cell": cell_index, "kind": cell.cell_type, "elapsed_seconds": round(time.monotonic()-started, 2)}
@@ -74,6 +78,7 @@ def worker(number, destination, timeout, land_water_tile_degrees=2.0):
         NotebookClient(notebook, timeout=timeout, kernel_name="python3",
                        resources={"metadata": {"path": str(ROOT)}},
                        on_cell_start=progress).execute()
+        report["configuration"].update(selection_cell.outputs[0].data["application/json"])
         if hashes() != initial:
             raise RuntimeError("Validation source changed during execution")
         records = json.loads((destination / "exports-validation.json").read_text())
@@ -92,7 +97,7 @@ def worker(number, destination, timeout, land_water_tile_degrees=2.0):
         raise
     finally:
         report["seconds"] = round(time.monotonic()-started, 3)
-        report["code_cells"] = sum(c.cell_type == "code" for c in notebook.cells) - 1
+        report["code_cells"] = sum(c.cell_type == "code" for c in notebook.cells) - 2
         report["outputs"] = [o.get("data", {}).get("text/plain", o.get("text", ""))
                              for c in notebook.cells for o in c.get("outputs", [])
                              if o.get("output_type") in ("display_data", "execute_result", "stream")]
@@ -102,7 +107,7 @@ def worker(number, destination, timeout, land_water_tile_degrees=2.0):
 
 def configuration():
     # Read only non-secret settings; do not source .env through a shell.
-    keys = {"OVERTURE_RELEASE_DIR", "OVERTURE_RELEASE", "MEDIUM_STATE_CODES", "LARGE_REGION_STATE_CODES",
+    keys = {"OVERTURE_RELEASE_DIR", "OVERTURE_RELEASE", "REGION_PRESETS", "DEFAULT_REGION_PRESET",
             "SMALL_CITIES", "MEDIUM_SAMPLE_LIMIT", "SMALL_SAMPLE_LIMIT", "MAP_FEATURE_LIMIT"}
     values = {}
     path = ROOT / ".env"
@@ -124,7 +129,7 @@ def host(args):
     if not (release / "theme=divisions" / "type=division_area").is_dir():
         raise ValueError("--release-dir must identify the complete local Overture release")
     config.pop("OVERTURE_RELEASE_DIR", None)
-    required = {"MEDIUM_STATE_CODES", "LARGE_REGION_STATE_CODES", "SMALL_CITIES",
+    required = {"REGION_PRESETS", "DEFAULT_REGION_PRESET", "SMALL_CITIES",
                 "MEDIUM_SAMPLE_LIMIT", "SMALL_SAMPLE_LIMIT"}
     if required - config.keys():
         raise ValueError(f"Missing configuration: {sorted(required-config.keys())}")

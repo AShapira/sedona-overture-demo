@@ -26,14 +26,14 @@ def check_presets(spark, candidates):
     import shapely
     from pyspark.sql import functions as F
     with patch.dict(os.environ, {
-        "MEDIUM_STATE_CODES": '["AA","BB"]',
-        "LARGE_REGION_STATE_CODES": '["AA","BB","CC"]',
-        "SMALL_CITIES": '[{"name":"City A","state_code":"AA"}]',
+        "REGION_PRESETS": '[{"name":"wide","state_codes":["AA","BB","CC"]},{"name":"core","state_codes":["AA","BB"]}]',
+        "DEFAULT_REGION_PRESET": "core",
+        "SMALL_CITIES": '[{"name":"City A","state_code":"ZZ"}]',
     }):
         medium_settings = load_settings(include_territorial_waters=False)
-        large_settings = load_settings(region_preset="large", include_territorial_waters=False)
+        large_settings = load_settings(region_preset="wide", include_territorial_waters=False)
     divisions = spark.sql("""
-        SELECT 'city-a' AS id, 'AA' AS country, 'locality' AS subtype,
+        SELECT 'city-a' AS id, 'ZZ' AS country, 'locality' AS subtype,
                'city' AS class,
                named_struct('common', map('en', 'City A')) AS names
     """)
@@ -45,8 +45,8 @@ def check_presets(spark, candidates):
             ('a-territorial', 'country-a', 'AA', 'country', False, True, -1., -1., 2., 2.),
             ('c-territorial', 'country-c', 'CC', 'country', False, True, 9., 9., 14., 14.),
             ('d-land-only', 'country-d', 'DD', 'country', True, False, 20., 20., 21., 21.),
-            ('city', 'city-a', 'AA', 'locality', True, False, 0., 0., 1., 1.),
-            ('city-territorial', 'city-a', 'AA', 'locality', False, True, -1., -1., 1., 1.),
+            ('city', 'city-a', 'ZZ', 'locality', True, False, 0., 0., 1., 1.),
+            ('city-territorial', 'city-a', 'ZZ', 'locality', False, True, -1., -1., 1., 1.),
         ],
         'id string, division_id string, country string, subtype string, '
         'is_land boolean, is_territorial boolean, xmin double, ymin double, xmax double, ymax double',
@@ -82,24 +82,24 @@ def check_presets(spark, candidates):
         assert medium.small.collect() == large.small.collect()
         assert medium.small_bounds == large.small_bounds
         assert medium.small_division_ids == large.small_division_ids == ('city-a',)
-        overview_settings = replace(large_settings, map_feature_limit=20)
-        overview = prepare_region_overview(large, overview_settings)
-        assert set(overview.large.country) == {'AA', 'BB', 'CC'}
-        assert set(overview.medium.country) == {'AA', 'BB'}
+        overview_settings = replace(medium_settings, map_feature_limit=20)
+        overview = prepare_region_overview(spark, overview_settings)
+        assert set(overview.presets["wide"].country) == {'AA', 'BB', 'CC'}
+        assert set(overview.presets["core"].country) == {'AA', 'BB'}
         assert set(overview.cities.division_id) == {'city-a'}
         assert overview.markers[0]['display_name'] == 'City A'
-        assert overview.markers[0]['country'] == 'AA'
+        assert overview.markers[0]['country'] == 'ZZ'
         assert len(overview.markers) == 1
         assert sum(overview.counts.values()) == 7
-        for frame in (overview.large, overview.medium):
+        for frame in overview.presets.values():
             for row in frame.itertuples():
                 original = originals['country-' + row.country.lower()[0]]
                 assert shapely.equals_exact(original, row.geometry, tolerance=0)
         for row in overview.cities.itertuples():
             assert shapely.equals_exact(originals[row.division_id], row.geometry, tolerance=0)
-        assert overview.large.loc[overview.large.country == 'AA', 'membership'].iloc[0] == 'Medium + large'
+        assert overview.presets["wide"].loc[overview.presets["wide"].country == 'AA', 'membership'].iloc[0] == 'wide, core'
         try:
-            prepare_region_overview(large, replace(large_settings, map_feature_limit=6))
+            prepare_region_overview(spark, replace(large_settings, map_feature_limit=6))
         except ValueError as exc:
             assert 'MAP_FEATURE_LIMIT=6' in str(exc), exc
         else:
@@ -130,38 +130,39 @@ def check_presets(spark, candidates):
                 expected += ['large-only', 'offshore-large']
             assert sorted(row.id for row in selected.select('id').collect()) == sorted(expected)
             if preset == 'large':
-                territorial_overview = prepare_region_overview(territorial, territorial_settings)
+                territorial_overview = prepare_region_overview(spark, territorial_settings)
                 original_by_code = {row.country: shapely.from_wkb(bytes(row.wkb))
                     for row in areas.where("subtype = 'country' AND is_territorial").selectExpr(
                         'country', 'ST_AsBinary(geometry) AS wkb').collect()}
-                for frame in (territorial_overview.large, territorial_overview.medium):
+                for frame in territorial_overview.presets.values():
                     for row in frame.itertuples():
                         assert shapely.equals_exact(original_by_code[row.country], row.geometry, 0)
                 assert territorial_overview.cities.geometry.equals(overview.cities.geometry)
                 assert territorial_overview.counts == overview.counts
-                assert set(territorial_overview.large.extent) == {'Land and territorial waters'}
+                assert set(territorial_overview.presets["wide"].extent) == {'Land and territorial waters'}
         try:
             resolve_scale_regions(spark, replace(large_settings,
-                include_territorial_waters=True, large_region_state_codes=('AA', 'BB', 'CC', 'DD')))
+                include_territorial_waters=True, region_presets={'wide': ('DD',)}))
         except RuntimeError as exc:
             assert 'No territorial country area' in str(exc) and 'DD' in str(exc), exc
         else:
             raise AssertionError('Land-only country silently used as a territorial fallback')
         try:
             resolve_scale_regions(
-                spark, replace(large_settings, large_region_state_codes=('AA', 'BB', 'CC', 'EE'))
+                spark, replace(large_settings, region_presets={'wide': ('EE',)})
             )
         except RuntimeError as exc:
             assert 'EE' in str(exc), exc
         else:
             raise AssertionError('Missing large-region country was not rejected')
-    print('PASS: medium/large selection, exact country/city coordinates, city stability, territorial/land selection, offshore inclusion, landlocked areas, deduplication, missing extent')
+    print('PASS: named preset selection, exact country/city coordinates, city stability, territorial/land selection, offshore inclusion, landlocked areas, deduplication, missing extent')
 
 
 def main() -> int:
     defaults = {
-        "MEDIUM_STATE_CODES": '["AA","BB"]',
-        "SMALL_CITIES": '[{"name":"City A","state_code":"AA"}]',
+        "REGION_PRESETS": '[{"name":"core","state_codes":["AA","BB"]}]',
+        "DEFAULT_REGION_PRESET": "core",
+        "SMALL_CITIES": '[{"name":"City A","state_code":"ZZ"}]',
         "MEDIUM_SAMPLE_LIMIT": "20",
         "SMALL_SAMPLE_LIMIT": "10",
         "MAP_FEATURE_LIMIT": "5",

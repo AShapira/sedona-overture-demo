@@ -3,6 +3,7 @@
 Run in the pinned Sedona image (Shapely and pyproj are already bundled).
 """
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -219,6 +220,33 @@ class ReconstructionTests(unittest.TestCase):
         self.add("a", [(0, 0), (0, 1)], {0: "a", 1: "b"}, routes=[{"ref": "1"}], countries=["AA"])
         self.add("b", [(0, 1), (0, 2)], {0: "b", 1: "c"}, routes=[{"ref": "1"}], countries=["BB"])
         self.assertEqual(len(self.run_graph().roads), 2)
+
+    def test_duplicate_connector_positions_resolve_by_exact_source_vertices(self):
+        # On short source edges the release can give different vertices the same at.
+        points = [(106.75, -6.23), (106.7492, -6.23), (106.7491998, -6.23)]
+        row = self.add("main", points, {0: "start", 1: "middle", 2: "end"})
+        true_at = row["connectors"][1]["at"]
+        row["connectors"][1]["at"] = 1.0
+        row["connectors"].reverse()
+        result = self.run_graph()
+        self.assertEqual(list(from_wkb(result.roads[0]["geometry"]).coords), points)
+        self.assertEqual(sorted(m["start_lr"] for m in result.membership), [0, true_at])
+        fix, = [d for d in result.diagnostics if d["kind"] == "corrected_connector_reference"]
+        self.assertEqual(fix["connector_id"], "middle")
+        self.assertEqual(json.loads(fix["detail"]), {"source_at": 1.0, "at": true_at})
+        self.connectors["middle"] = points[2]
+        with self.assertRaisesRegex(ValueError, "Distinct connector IDs"):
+            self.run_graph()
+
+    def test_duplicate_zero_endpoint_references_keep_the_short_road(self):
+        points = [(109.2141951, -7.4875731), (109.2141950, -7.4875725)]
+        row = self.add("short", points, {0: "a", 1: "b"})
+        row["connectors"][1]["at"] = 0.0
+        self.add("next", [points[-1], (109.2142, -7.48)], {0: "b", 1: "c"})
+        result = self.run_graph()
+        self.assertEqual(len(result.roads), 1)
+        self.assertEqual(result.roads[0]["source_segment_count"], 2)
+        self.assertEqual(list(from_wkb(result.roads[0]["geometry"]).coords)[:2], points)
 
     def test_fail_on_limits_bad_ranges_missing_connectors_and_duplicates(self):
         row = self.add("a", [(0, 0), (0, 1)], {0: "a", 1: "b"})

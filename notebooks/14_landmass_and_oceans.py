@@ -38,7 +38,7 @@ from overture_lab.land_water import (
     LandWaterOptions, build_land_water, clip_land_water, export_land_water,
 )
 
-REGION_PRESET = "medium"  # "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True  # affects only the regional rectangle
 WORLD_GRID_DEGREES = 2.0  # classify 16,200 cell centers; display only
 REGIONAL_MAP_TOLERANCE = 0.001
@@ -67,7 +67,7 @@ if EXPORT_GEOPACKAGE and settings.write_derived:
 spark = create_sedona(settings, "14-landmass-and-oceans", overlay_ng=True)
 started = time.perf_counter()
 display({"release": settings.release, "filters": SURFACE_FILTERS,
-         "region_preset": settings.region_preset,
+         "region_preset": settings.region_preset, "region_codes": settings.region_state_codes,
          "write_derived": settings.write_derived,
          "output_mode": settings.derived_output_mode})
 

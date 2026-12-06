@@ -214,14 +214,25 @@ Returns three tuples of rows and a scalar summary. Failures are explicit: a
         source_length += line.length
         refs = row.get("connectors") or []
         cuts, nodes = {0.0: line.point(0), 1.0: line.point(1)}, {}
+        reference_counts = Counter(c["at"] for c in refs)
         for c in refs:
             at, cid = float(c["at"]), c["connector_id"]
             if not math.isfinite(at) or not 0 <= at <= 1:
                 raise ValueError(f"Invalid connector position: {row['id']}")
             if cid not in connectors:
                 raise ValueError(f"Missing connector: {cid}")
+            if reference_counts[at] > 1:
+                # Separate coincident linear references only when the connector
+                # point identifies one exact source vertex (rings can be ambiguous).
+                indices = line.index.get(tuple(connectors[cid]), [])
+                if len(indices) == 1:
+                    vertex_at = line.distances[indices[0]] / line.length
+                    if vertex_at != at:
+                        diagnostic("corrected_connector_reference", segment=row["id"],
+                                   connector=cid, detail=json.dumps({"source_at": at, "at": vertex_at}))
+                        at = vertex_at
             if at in nodes and nodes[at] != ("connector", cid):
-                raise ValueError("Distinct connector IDs at the same source position")
+                raise ValueError(f"Distinct connector IDs at the same source position {at}: {row['id']}")
             cuts[at] = line.connector(connectors[cid], at)
             nodes[at] = ("connector", cid)
         if 0.0 not in nodes or 1.0 not in nodes:

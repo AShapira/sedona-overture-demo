@@ -19,7 +19,7 @@ from pyspark.sql import functions as F  # noqa: E402
 
 def main() -> int:
     defaults = {
-        "MEDIUM_STATE_CODES": '["AA"]',
+        "REGION_PRESETS": '[{"name":"fixture","state_codes":["AA"]}]', "DEFAULT_REGION_PRESET": "fixture",
         "SMALL_CITIES": '[{"name":"Fixture City","state_code":"AA"}]',
         "MEDIUM_SAMPLE_LIMIT": "20",
         "SMALL_SAMPLE_LIMIT": "10",

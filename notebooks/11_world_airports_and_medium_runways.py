@@ -7,8 +7,7 @@
 # **Outputs:** one named GeoParquet object for all worldwide airport-scale
 # infrastructure features and
 # one named GeoParquet object for complete runway geometries intersecting the
-# country areas selected by `REGION_PRESET` from `MEDIUM_STATE_CODES`
-# or `LARGE_REGION_STATE_CODES`, when writing is enabled.
+# country areas selected by the active region preset, when writing is enabled.
 #
 # The worldwide airport predicate selects airport-scale infrastructure classes
 # and deliberately excludes related components such as terminals, runways,
@@ -26,7 +25,7 @@ from overture_lab.outputs import write_single_geoparquet
 from overture_lab.regions import Bounds, bbox_overlap, exact_intersection, select_country_areas
 from overture_lab.spark import create_sedona, read_type
 
-REGION_PRESET = "medium"  # choose "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True  # False selects land-only country boundaries
 settings = load_settings(
     region_preset=REGION_PRESET,

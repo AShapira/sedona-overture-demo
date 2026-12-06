@@ -90,7 +90,8 @@ fi
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
   -e OVERTURE_RELEASE=2026-07-22.0 \
   -e REQUIRE_S3_RELEASE=true \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -124,7 +125,8 @@ fi
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
   -e OVERTURE_RELEASE=2026-07-22.0 \
   -e REQUIRE_S3_RELEASE=true \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -194,7 +196,8 @@ fi
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
   -e OVERTURE_RELEASE=2026-07-22.0 \
   -e REQUIRE_S3_RELEASE=true \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -232,7 +235,8 @@ fi
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
   -e OVERTURE_RELEASE=2026-07-22.0 \
   -e REQUIRE_S3_RELEASE=true \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -290,7 +294,8 @@ fi
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
   -e OVERTURE_RELEASE=2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -322,7 +327,8 @@ fi
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=/fixture/release \
   -e OVERTURE_RELEASE=2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -353,7 +359,8 @@ fi
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=/fixture/release \
   -e OVERTURE_RELEASE=2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -388,7 +395,8 @@ fi
   --memory=8g \
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -417,7 +425,8 @@ fi
   --memory=8g \
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \
@@ -451,7 +460,8 @@ fi
   --memory=8g \
   -e PYTHONPATH=/workspace/src:/opt/spark/python \
   -e OVERTURE_RELEASE_URI=s3a://overture/release/2026-07-22.0 \
-  -e MEDIUM_STATE_CODES='["AA"]' \
+  -e REGION_PRESETS='[{"name":"fixture","state_codes":["AA"]}]' \
+  -e DEFAULT_REGION_PRESET=fixture \
   -e SMALL_CITIES='[{"name":"Fixture City","state_code":"AA"}]' \
   -e MEDIUM_SAMPLE_LIMIT=20 \
   -e SMALL_SAMPLE_LIMIT=10 \

@@ -104,15 +104,16 @@ def select_country_areas(
 
 
 def resolve_scale_regions(
-    spark: "SparkSession", settings: LabSettings
+    spark: "SparkSession", settings: LabSettings, *, state_codes: tuple[str, ...] | None = None,
 ) -> ScaleRegions:
     from pyspark.sql import functions as F
 
     divisions = read_type(spark, settings, "divisions", "division")
     city_names = [city.name for city in settings.small_cities]
+    city_codes = {city.state_code for city in settings.small_cities}
     city_rows = (
         divisions.where(
-            F.col("country").isin(*settings.medium_state_codes)
+            F.col("country").isin(*city_codes)
             & (F.col("subtype") == "locality")
             & F.element_at(F.col("names.common"), F.lit("en")).isin(
                 *city_names
@@ -128,7 +129,7 @@ def resolve_scale_regions(
     areas = read_type(spark, settings, "divisions", "division_area")
     columns = ["id", "division_id", "country", "names", "bbox", "geometry"]
     medium = select_country_areas(
-        areas, settings.region_state_codes,
+        areas, settings.region_state_codes if state_codes is None else state_codes,
         include_territorial_waters=settings.include_territorial_waters,
     ).select(*columns)
 

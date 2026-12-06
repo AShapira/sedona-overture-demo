@@ -33,13 +33,13 @@ OVERWRITE = True
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / ".env").write_text(
-                "MEDIUM_STATE_CODES='[\"AA\",\"BB\"]'\n"
+                "REGION_PRESETS='[{\"name\":\"test\",\"state_codes\":[\"AA\",\"BB\"]}]'\n"
                 "SMALL_CITIES=[{\"name\":\"A B\",\"state_code\":\"AA\"}]\n"
                 "S3_SECRET_KEY=not-for-validation\n"
             )
             with patch.object(runner, "ROOT", root), patch.dict(os.environ, {}, clear=True):
                 config = runner.configuration()
-            self.assertEqual(config["MEDIUM_STATE_CODES"], '["AA","BB"]')
+            self.assertEqual(config["REGION_PRESETS"], '[{"name":"test","state_codes":["AA","BB"]}]')
             self.assertEqual(config["SMALL_CITIES"], '[{"name":"A B","state_code":"AA"}]')
             self.assertNotIn("S3_SECRET_KEY", config)
 

@@ -124,7 +124,7 @@ function setupMapControls(map, spec, coordinateCounts) {
   }});
   let attempts = 0;
   function fitWhenReady() {
-    if (!fit(Object.values(spec.views)[0]) && ++attempts < 120) requestAnimationFrame(fitWhenReady);
+    if (!fit(spec.initial_bounds ?? Object.values(spec.views)[0]) && ++attempts < 120) requestAnimationFrame(fitWhenReady);
   }
   requestAnimationFrame(fitWhenReady);
 }

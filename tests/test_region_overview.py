@@ -65,7 +65,7 @@ class RegionOverviewTests(unittest.TestCase):
     def test_map_groups_preserve_overlap_and_toggle_city_markers_together(self):
         def frame(codes):
             return SimpleNamespace(
-                total_bounds=[0, 0, 12, 12],
+                total_bounds=[0, 0, len(codes), 12],
                 __geo_interface__={"type": "FeatureCollection", "features": [
                     {"type": "Feature", "properties": {"country": code},
                      "geometry": {"type": "Point", "coordinates": [1, 1]}}
@@ -74,14 +74,17 @@ class RegionOverviewTests(unittest.TestCase):
             )
         overview = SimpleNamespace(
             extent_label="Land and territorial waters",
-            large=frame(["AA", "BB"]), medium=frame(["AA"]), cities=frame(["AA"]),
+            presets={"wide": frame(["AA", "BB"]), "core": frame(["AA"])},
+            selected_preset="core", cities=frame(["ZZ"]),
             markers=[{"position": [1, 1], "display_name": "City A", "country": "AA"}],
             city_views=[{"id": "a", "label": "City A", "bounds": [[0, 0], [1, 1]]}],
         )
         deck, controls = build_region_overview_deck(overview, wms=PUBLIC_OSM_WMS)
         layers = {item["id"]: item for item in json.loads(deck.to_json())["layers"]}
-        self.assertEqual(len(layers["overview-large"]["data"]["features"]), 2)
-        self.assertEqual(len(layers["overview-medium"]["data"]["features"]), 1)
+        self.assertEqual(len(layers["overview-region-0"]["data"]["features"]), 2)
+        self.assertEqual(len(layers["overview-region-1"]["data"]["features"]), 1)
+        self.assertEqual(controls["initial_bounds"], controls["views"]["region core"])
+        self.assertNotEqual(controls["initial_bounds"], controls["views"]["region wide"])
         city_group = next(group for group in controls["groups"] if group["id"] == "cities")
         self.assertEqual(city_group["layer_ids"], ["overview-cities", "overview-city-markers"])
         self.assertEqual(deck._tooltip, {"text": "{display_name}\nCode: {country}\n{membership}\nExtent: {extent}"})

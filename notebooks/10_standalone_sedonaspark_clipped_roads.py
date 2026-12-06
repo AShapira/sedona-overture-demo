@@ -13,8 +13,7 @@
 #
 # This lesson is independent of earlier notebook outputs. It selects broad
 # drivable road classes that intersect the union of the country areas
-# selected by `REGION_PRESET` from `MEDIUM_STATE_CODES` or
-# `LARGE_REGION_STATE_CODES`. Crossing and boundary-touching segments are
+# selected by the active region preset. Crossing and boundary-touching segments are
 # retained whole. The configured codes are source-data identifiers, not
 # geopolitical assertions.
 #
@@ -49,7 +48,7 @@ from overture_lab.outputs import write_single_file_exports
 from overture_lab.regions import Bounds, bbox_overlap, exact_intersection, select_country_areas
 from overture_lab.spark import create_sedona, read_type
 
-REGION_PRESET = "medium"  # choose "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True  # False selects land-only country boundaries
 settings = load_settings(
     region_preset=REGION_PRESET,
@@ -301,6 +300,7 @@ display({"geoparquet_columns": geoparquet_roads.columns})
 # %%
 started = time.perf_counter()
 boundary_export = boundary.select(
+    F.lit(settings.region_preset).alias("region_preset"),
     F.lit(",".join(settings.region_state_codes)).alias("state_codes"),
     F.lit(settings.include_territorial_waters).alias("include_territorial_waters"),
     F.lit(settings.region_extent).alias("region_extent"),

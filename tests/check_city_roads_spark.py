@@ -119,7 +119,7 @@ def check(spark):
 
 def main():
     defaults = {
-        "MEDIUM_STATE_CODES": '["IL"]', "SMALL_CITIES": '[{"name":"Ofakim","state_code":"IL"}]',
+        "REGION_PRESETS": '[{"name":"fixture","state_codes":["IL"]}]', "DEFAULT_REGION_PRESET": "fixture", "SMALL_CITIES": '[{"name":"Ofakim","state_code":"IL"}]',
         "MEDIUM_SAMPLE_LIMIT": "20", "SMALL_SAMPLE_LIMIT": "10", "MAP_FEATURE_LIMIT": "5",
         "SEDONA_SPARK_LOCAL_CORES": "2", "SEDONA_SPARK_DRIVER_MEMORY": "4g",
         "SEDONA_SPARK_PARTITIONS": "4", "SEDONA_SPARK_LOCAL_DIR": "/tmp/spark-city-roads-check",

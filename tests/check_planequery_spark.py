@@ -50,7 +50,7 @@ def make_bundle(folder):
 def main():
     parser = argparse.ArgumentParser(); parser.add_argument('--output', type=Path, required=True); parser.add_argument('--s3', action='store_true')
     args = parser.parse_args(); args.output.mkdir(parents=True, exist_ok=True)
-    for k, v in {'MEDIUM_STATE_CODES':'["AA"]', 'SMALL_CITIES':'[{"name":"Fixture","state_code":"AA"}]',
+    for k, v in {"REGION_PRESETS": '[{"name":"fixture","state_codes":["AA"]}]', "DEFAULT_REGION_PRESET": "fixture", 'SMALL_CITIES':'[{"name":"Fixture","state_code":"AA"}]',
                  'MEDIUM_SAMPLE_LIMIT':'20','SMALL_SAMPLE_LIMIT':'10','MAP_FEATURE_LIMIT':'5'}.items():
         os.environ.setdefault(k, v)
     folder = args.output / 'source'; manifest = make_bundle(folder); source_uri = str(folder)

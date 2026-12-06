@@ -76,8 +76,7 @@ def _state_code(value: object, source: str) -> str:
     return code
 
 
-def _state_codes(name: str) -> tuple[str, ...]:
-    value = _required_json(name)
+def _state_codes(value: object, name: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not value:
         raise ValueError(f"{name} must be a non-empty JSON array")
     codes = tuple(
@@ -89,13 +88,32 @@ def _state_codes(name: str) -> tuple[str, ...]:
     return codes
 
 
+def _region_presets() -> dict[str, tuple[str, ...]]:
+    options = _required_json("REGION_PRESETS")
+    if not isinstance(options, list) or not options:
+        raise ValueError("REGION_PRESETS must be a non-empty JSON array")
+    presets = {}
+    for index, option in enumerate(options):
+        source = f"REGION_PRESETS[{index}]"
+        if not isinstance(option, dict) or set(option) != {"name", "state_codes"}:
+            raise ValueError(f"{source} must contain exactly name and state_codes")
+        name = option["name"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{source}.name must be a non-empty string")
+        name = name.strip()
+        if name in presets:
+            raise ValueError(f"{source} has duplicate preset name {name!r}")
+        presets[name] = _state_codes(option["state_codes"], f"{source}.state_codes")
+    return presets
+
+
 @dataclass(frozen=True)
 class CitySpec:
     name: str
     state_code: str
 
 
-def _small_cities(medium_state_codes: tuple[str, ...]) -> tuple[CitySpec, ...]:
+def _small_cities() -> tuple[CitySpec, ...]:
     value = _required_json("SMALL_CITIES")
     if not isinstance(value, list) or not value:
         raise ValueError("SMALL_CITIES must be a non-empty JSON array")
@@ -110,10 +128,6 @@ def _small_cities(medium_state_codes: tuple[str, ...]) -> tuple[CitySpec, ...]:
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"{source}.name must be a non-empty string")
         code = _state_code(item["state_code"], f"{source}.state_code")
-        if code not in medium_state_codes:
-            raise ValueError(
-                f"{source}.state_code must also appear in MEDIUM_STATE_CODES"
-            )
         cities.append(CitySpec(name=name.strip(), state_code=code))
     city_keys = {(city.name, city.state_code) for city in cities}
     if len(city_keys) != len(cities):
@@ -178,7 +192,9 @@ class LabSettings:
     driver_memory: str
     shuffle_partitions: int
     spark_local_dir: str
-    medium_state_codes: tuple[str, ...]
+    region_presets: dict[str, tuple[str, ...]]
+    default_region_preset: str
+    region_preset: str
     small_cities: tuple[CitySpec, ...]
     medium_sample_limit: int
     small_sample_limit: int
@@ -202,8 +218,6 @@ class LabSettings:
     derived_output_uri: str | None
     allow_local_derived_fallback: bool
     derived_local_fallback_dir: str
-    large_region_state_codes: tuple[str, ...] = ()
-    region_preset: str = "medium"
     include_territorial_waters: bool = True
 
     def type_uri(self, theme: str, feature_type: str) -> str:
@@ -225,15 +239,8 @@ class LabSettings:
         return "s3a" if self.release_uri.startswith("s3a://") else "local"
 
     @property
-    def medium_state_label(self) -> str:
-        return ", ".join(self.medium_state_codes)
-
-    @property
     def region_state_codes(self) -> tuple[str, ...]:
-        """Codes selected by this notebook, without changing either preset."""
-        if self.region_preset == "large":
-            return self.large_region_state_codes
-        return self.medium_state_codes
+        return self.region_presets[self.region_preset]
 
     @property
     def region_state_label(self) -> str:
@@ -282,12 +289,10 @@ def _overlapping_s3_prefixes(left: str, right: str) -> bool:
 
 
 def load_settings(
-    *, region_preset: str = "medium", include_territorial_waters: bool = True,
+    *, region_preset: str | None = None, include_territorial_waters: bool = True,
 ) -> LabSettings:
     if not isinstance(include_territorial_waters, bool):
         raise ValueError("include_territorial_waters must be a boolean")
-    if region_preset not in ("medium", "large"):
-        raise ValueError("region_preset must be 'medium' or 'large'")
     cores = _positive_int("SEDONA_SPARK_LOCAL_CORES", 8)
     partitions = _positive_int("SEDONA_SPARK_PARTITIONS", cores * 2)
     if partitions < cores:
@@ -302,21 +307,16 @@ def load_settings(
     if bool(access_key) != bool(secret_key):
         raise ValueError("S3_ACCESS_KEY and S3_SECRET_KEY must be set together")
 
-    medium_state_codes = _state_codes("MEDIUM_STATE_CODES")
-    large_region_state_codes = ()
-    if os.getenv("LARGE_REGION_STATE_CODES", "").strip():
-        large_region_state_codes = _state_codes("LARGE_REGION_STATE_CODES")
-        missing = set(medium_state_codes) - set(large_region_state_codes)
-        if missing:
-            raise ValueError(
-                "LARGE_REGION_STATE_CODES must include every code in "
-                f"MEDIUM_STATE_CODES; missing: {sorted(missing)}"
-            )
-    if region_preset == "large" and not large_region_state_codes:
-        raise ValueError(
-            "LARGE_REGION_STATE_CODES is required when region_preset='large'"
-        )
-    small_cities = _small_cities(medium_state_codes)
+    presets = _region_presets()
+    default_preset = os.getenv("DEFAULT_REGION_PRESET", "").strip()
+    if not default_preset:
+        raise ValueError("DEFAULT_REGION_PRESET is required")
+    if default_preset not in presets:
+        raise ValueError(f"Unknown DEFAULT_REGION_PRESET {default_preset!r}. Choose from {list(presets)}")
+    if region_preset is None:
+        region_preset = default_preset
+    elif not isinstance(region_preset, str) or region_preset not in presets:
+        raise ValueError(f"Unknown region_preset {region_preset!r}. Choose from {list(presets)}")
     derived_output_mode = os.getenv("DERIVED_OUTPUT_MODE", "s3").strip().lower()
     if derived_output_mode not in {"s3", "local"}:
         raise ValueError("DERIVED_OUTPUT_MODE must be s3 or local")
@@ -328,11 +328,11 @@ def load_settings(
         driver_memory=os.getenv("SEDONA_SPARK_DRIVER_MEMORY", "16g"),
         shuffle_partitions=partitions,
         spark_local_dir=os.getenv("SEDONA_SPARK_LOCAL_DIR", "/var/tmp/spark"),
-        medium_state_codes=medium_state_codes,
-        large_region_state_codes=large_region_state_codes,
+        region_presets=presets,
+        default_region_preset=default_preset,
         region_preset=region_preset,
         include_territorial_waters=include_territorial_waters,
-        small_cities=small_cities,
+        small_cities=_small_cities(),
         medium_sample_limit=_required_positive_int("MEDIUM_SAMPLE_LIMIT"),
         small_sample_limit=_required_positive_int("SMALL_SAMPLE_LIMIT"),
         map_feature_limit=_positive_int("MAP_FEATURE_LIMIT", 2_000),

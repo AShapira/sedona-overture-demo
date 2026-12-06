@@ -32,11 +32,14 @@ def main():
     for item in membership:
         per_road[item["road_id"]].append(item)
         per_source[item["source_segment_id"]].append(item)
+    corrections = {}
     for item in diagnostics:
+        if item["kind"] == "corrected_connector_reference":
+            corrections[(item["source_segment_id"], item["connector_id"])] = json.loads(item["detail"])
         if item["kind"] == "excluded_link":
             interval = json.loads(item["detail"])
             excluded[item["source_segment_id"]].append((interval["start"], interval["end"]))
-    codes = json.loads(run["configuration"]["MEDIUM_STATE_CODES"])
+    codes = run["configuration"]["region_state_codes"]
     areas = ds.dataset(release / "theme=divisions/type=division_area", format="parquet").to_table(
         columns=["geometry", "bbox"], filter=ds.field("country").isin(codes) &
         (ds.field("subtype") == "country") & ds.field("is_territorial")).to_pylist()
@@ -52,7 +55,7 @@ def main():
         columns=["id", "geometry", "connectors"], filter=predicate & (ds.field("subtype") == "road") &
         ds.field("class").isin(["motorway", "trunk", "primary"]))
     geometries = shapely.from_wkb(table["geometry"].to_pylist())
-    sources = {r["id"]: r for r in table.filter(pa.array(shapely.intersects(geometries, boundary))).to_pylist()}
+    sources = {r["id"]: r for r in table.filter(pa.array(shapely.intersects(boundary, geometries))).to_pylist()}
     assert len(sources) == summary["input_segments"]
     assert set(sources) == set(per_source) | set(excluded), "Input source coverage differs from complete regional scan"
     assert len(roads) == summary["reconstructed_roads"]
@@ -60,6 +63,33 @@ def main():
     assert len({r["road_id"] for r in roads}) == len(roads)
     assert len({(m["source_segment_id"], m["start_lr"], m["end_lr"]) for m in membership}) == len(membership)
     geod = Geod(ellps="WGS84")
+    if corrections:
+        # Independently resolve each repaired position against the release connector
+        # and its unique vertex on the untouched source segment.
+        connector_filter = None
+        for sid, cid in corrections:
+            xmin, ymin, xmax, ymax = shapely.from_wkb(sources[sid]["geometry"]).bounds
+            match = ((ds.field("id") == cid) & (ds.field("bbox", "xmin") <= xmax) &
+                     (ds.field("bbox", "xmax") >= xmin) & (ds.field("bbox", "ymin") <= ymax) &
+                     (ds.field("bbox", "ymax") >= ymin))
+            connector_filter = match if connector_filter is None else connector_filter | match
+        points = ds.dataset(release / "theme=transportation/type=connector", format="parquet").to_table(
+            columns=["id", "geometry"], filter=connector_filter).to_pylist()
+        coords = {p["id"]: shapely.from_wkb(p["geometry"]).coords[0] for p in points}
+        for (sid, cid), correction in corrections.items():
+            source = sources[sid]
+            vertices = list(shapely.from_wkb(source["geometry"]).coords)
+            assert vertices.count(coords[cid]) == 1
+            i = vertices.index(coords[cid])
+            distances = [geod.inv(*a, *b)[2] for a, b in zip(vertices, vertices[1:])]
+            at = sum(distances[:i]) / sum(distances)
+            assert abs(at - correction["at"]) < 1e-12
+            refs = source["connectors"]
+            assert sum(ref["at"] == correction["source_at"] for ref in refs) >= 2
+        for (sid, cid), correction in corrections.items():
+            ref, = [r for r in sources[sid]["connectors"] if r["connector_id"] == cid]
+            assert ref["at"] == correction["source_at"]
+            ref["at"] = correction["at"]
     road_coordinates = {}
     for road in roads:
         geometry = shapely.from_wkb(road["geometry"])
@@ -100,7 +130,8 @@ def main():
         output_roads=len(roads), membership_intervals=len(membership),
         every_input_interval_retained_or_excluded_once=True, all_joins_connector_verified=True,
         source_vertices_verified=vertices_checked, partially_excluded_sources=partial_sources,
-        geometry_bbox_values_verified=True, geodesic_lengths_verified=True)
+        geometry_bbox_values_verified=True, geodesic_lengths_verified=True,
+        corrected_connector_references_verified=len(corrections))
     (root / "independent-geometry-audit.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))
 

@@ -14,7 +14,7 @@
 # %% [markdown]
 # ## 1. Configuration
 #
-# Use the same medium/large country codes as the other regional notebooks.
+# Use the same named region presets as the other regional notebooks.
 # Territorial extents include coastal water; setting the flag False restricts
 # selection to land-intersecting records. Source geometries are retained whole.
 # Export is enabled here independently of other notebooks' WRITE_DERIVED flag.
@@ -40,7 +40,7 @@ from overture_lab.regions import Bounds, bbox_overlap, exact_intersection, selec
 from overture_lab.spark import create_sedona, read_type
 from overture_lab.visualize import offline_deck_display
 
-REGION_PRESET = "medium"  # "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True
 WRITE_PORTS = True
 OVERWRITE = False
@@ -61,7 +61,8 @@ settings = load_settings(region_preset=REGION_PRESET,
                          include_territorial_waters=INCLUDE_TERRITORIAL_WATERS)
 MAP_FEATURE_LIMIT = settings.map_feature_limit  # Increase explicitly to display larger results.
 wms, attribution = overview_basemap(BASEMAP_MODE, settings.wms, CONFIGURED_WMS_ATTRIBUTION)
-display({"release": settings.release, "region_codes": settings.region_state_codes,
+display({"release": settings.release, "region_preset": settings.region_preset,
+         "region_codes": settings.region_state_codes,
          "extent": settings.region_extent_label, "output": str(OUTPUT_PATH),
          "write_ports": WRITE_PORTS, "overwrite": OVERWRITE,
          "map_feature_limit": MAP_FEATURE_LIMIT})

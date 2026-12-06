@@ -2,7 +2,7 @@
 # # 17 — Reconstructing major roads
 #
 # A road is not a single Overture segment. This lesson contracts the complete
-# **medium-region motorway, trunk, and primary graph** into connected
+# **regional motorway, trunk, and primary graph** into connected
 # carriageways, preserving source vertices and excluding interchange links.
 # Road 6 is the acceptance example: one northbound and one southbound road.
 #
@@ -33,7 +33,7 @@ from overture_lab.road_reconstruction import ReconstructionLimits, reconstruct_m
 from overture_lab.spark import create_sedona, read_type
 from overture_lab.visualize import build_interactive_deck, collect_geodataframe, offline_deck_display
 
-REGION_PRESET = "medium"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True
 WRITE_ROADS = False  # Explicit opt-in; validation enables a local export.
 VERIFY_DETERMINISM = True
@@ -42,7 +42,7 @@ GRAPH_LIMITS = ReconstructionLimits(segments=200_000, connector_references=1_000
 settings = load_settings(region_preset=REGION_PRESET,
                          include_territorial_waters=INCLUDE_TERRITORIAL_WATERS)
 spark = create_sedona(settings, "17-reconstructing-major-roads")
-display({"release": settings.release, "region_preset": REGION_PRESET,
+display({"release": settings.release, "region_preset": settings.region_preset,
          "country_codes": settings.region_state_codes,
          "extent": settings.region_extent_label, "sampling": "none",
          "graph_limits": GRAPH_LIMITS.__dict__, "map_feature_limit": settings.map_feature_limit})
@@ -205,7 +205,7 @@ road_map(road6, layer_id="road6-after", title="Road 6 reconstructed carriageways
          detail_focus=road6_focus, direction_layers=True)
 
 # %% [markdown]
-# ## 5. Medium-region overview and cases that remain separate
+# ## 5. Regional overview and cases that remain separate
 #
 # The overview displays the longest reconstructed roads, up to the configured
 # map feature limit. The shown/total counts make display truncation explicit.
@@ -221,7 +221,7 @@ display({"retained_segments": reconstruction.summary["retained_source_segments"]
 overview = roads.orderBy(F.desc("length_m"), "road_id").limit(settings.map_feature_limit)
 display({"overview_total_roads": reconstruction.summary["reconstructed_roads"],
          "overview_display_limit": settings.map_feature_limit})
-road_map(overview, layer_id="regional-reconstruction", title="Longest medium-region carriageways",
+road_map(overview, layer_id="regional-reconstruction", title="Longest regional carriageways",
          limit=settings.map_feature_limit, source_total=reconstruction.summary["reconstructed_roads"])
 for kind in ("ambiguous_branch", "unresolved_direction", "region_limited"):
     display(diagnostics.where(F.col("kind") == kind).orderBy("source_segment_id", "road_id").limit(8).toPandas())

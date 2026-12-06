@@ -1,4 +1,4 @@
-"""Bounded display preparation for the three configured geographic scopes."""
+"""Bounded display preparation for configured region presets and cities."""
 
 from __future__ import annotations
 
@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .config import WmsSettings
+from .regions import resolve_scale_regions
 from .visualize import build_interactive_deck, collect_geodataframe
 
 if TYPE_CHECKING:
     from geopandas import GeoDataFrame
     from .config import LabSettings
-    from .regions import ScaleRegions
+    from pyspark.sql import SparkSession
 
 
 PUBLIC_OSM_WMS = WmsSettings(
@@ -23,7 +24,8 @@ PUBLIC_OSM_ATTRIBUTION = (
     "© OpenStreetMap contributors, © Natural Earth Data, "
     "© GEBCO Bathymetric Compilation Group 2019, © terrestris"
 )
-COLORS = {"large": [46, 139, 87], "medium": [121, 73, 177], "cities": [230, 126, 34]}
+REGION_COLORS = ([121, 73, 177], [46, 139, 87], [52, 112, 178], [180, 66, 100])
+CITY_COLOR = [230, 126, 34]
 
 
 def overview_basemap(mode: str, configured: WmsSettings | None, attribution: str = ""):
@@ -57,8 +59,8 @@ def _map_bounds(gdf) -> list[list[float]]:
 
 @dataclass
 class RegionOverview:
-    large: "GeoDataFrame"
-    medium: "GeoDataFrame"
+    presets: dict[str, "GeoDataFrame"]
+    selected_preset: str
     cities: "GeoDataFrame"
     markers: list[dict]
     city_views: list[dict]
@@ -67,22 +69,24 @@ class RegionOverview:
 
 
 def prepare_region_overview(
-    regions: "ScaleRegions", settings: "LabSettings",
+    spark: "SparkSession", settings: "LabSettings",
 ) -> RegionOverview:
-    """Preserve every source boundary coordinate; require the large preset."""
+    """Resolve the union once and count each polygon in every layer that draws it."""
     import shapely
     from pyspark.sql import functions as F
 
-    if settings.region_preset != "large":
-        raise ValueError("Region overview requires load_settings(region_preset='large')")
+    memberships: dict[str, list[str]] = {}
+    for name, codes in settings.region_presets.items():
+        for code in codes:
+            memberships.setdefault(code, []).append(name)
+    regions = resolve_scale_regions(spark, settings, state_codes=tuple(memberships))
     countries = regions.medium
-    medium = countries.where(F.col("country").isin(*settings.medium_state_codes))
+    area_counts = {row.country: row["count"] for row in countries.groupBy("country").count().collect()}
     counts = {
-        "large_country_areas": countries.count(),
-        "medium_country_areas": medium.count(),
-        "city_areas": regions.small.count(),
-        "city_markers": len(settings.small_cities),
+        f"region: {name}": sum(area_counts[code] for code in codes)
+        for name, codes in settings.region_presets.items()
     }
+    counts.update(city_areas=regions.small.count(), city_markers=len(settings.small_cities))
     check_overview_limit(counts, settings.map_feature_limit)
 
     country_display = countries.select(
@@ -91,14 +95,15 @@ def prepare_region_overview(
                    F.col("names.primary"), F.col("country")).alias("display_name"),
         "geometry",
     )
-    large_gdf = collect_geodataframe(
+    countries_gdf = collect_geodataframe(
         country_display, settings.map_feature_limit, ["country", "display_name"]
     )
-    large_gdf["membership"] = large_gdf["country"].map(
-        lambda code: "Medium + large" if code in settings.medium_state_codes else "Large"
+    countries_gdf["membership"] = countries_gdf["country"].map(
+        {code: ", ".join(names) for code, names in memberships.items()}
     )
-    large_gdf["extent"] = settings.region_extent_label
-    medium_gdf = large_gdf[large_gdf["country"].isin(settings.medium_state_codes)].copy()
+    countries_gdf["extent"] = settings.region_extent_label
+    presets = {name: countries_gdf[countries_gdf["country"].isin(codes)]
+               for name, codes in settings.region_presets.items()}
     city_display = regions.small.select(
         "division_id", "country", "geometry",
     )
@@ -109,7 +114,7 @@ def prepare_region_overview(
     cities_gdf["display_name"] = cities_gdf["division_id"].map(
         lambda division_id: specs[division_id].name
     )
-    cities_gdf["membership"] = "Small cities (medium + large)"
+    cities_gdf["membership"] = "Small cities"
     cities_gdf["extent"] = "Land only"
     markers, city_views = [], []
     for division_id, city in specs.items():
@@ -118,7 +123,7 @@ def prepare_region_overview(
         markers.append({
             "position": [point.x, point.y], "division_id": division_id,
             "display_name": city.name, "country": city.state_code,
-            "membership": "Small cities (medium + large)",
+            "membership": "Small cities",
             "extent": "Land only",
         })
         city_views.append({
@@ -126,7 +131,7 @@ def prepare_region_overview(
             "bounds": _map_bounds(parts),
         })
     return RegionOverview(
-        large_gdf, medium_gdf, cities_gdf, markers, city_views, counts,
+        presets, settings.region_preset, cities_gdf, markers, city_views, counts,
         settings.region_extent_label,
     )
 
@@ -136,31 +141,34 @@ def build_region_overview_deck(overview: RegionOverview, *, wms: WmsSettings | N
     import pydeck as pdk
 
     layers, groups = [], []
-    for group, label, frame in (
-        ("large", "Large region", overview.large),
-        ("medium", "Medium region", overview.medium),
-        ("cities", "Small cities", overview.cities),
-    ):
+    views = {}
+    frames = []
+    for index, (name, frame) in enumerate(overview.presets.items()):
+        label = f"region {name}"
+        views[label] = _map_bounds(frame)
+        frames.append((f"region-{index}", label, frame, REGION_COLORS[index % len(REGION_COLORS)]))
+    frames.append(("cities", "Small cities", overview.cities, CITY_COLOR))
+    for group, label, frame, color in frames:
         layer_id = f"overview-{group}"
         layers.append(pdk.Layer(
             "GeoJsonLayer", frame.__geo_interface__, id=layer_id,
             pickable=True, stroked=True, filled=True,
-            get_fill_color=COLORS[group] + [45 if group == "large" else 80],
-            get_line_color=COLORS[group] + [230],
-            line_width_min_pixels=1.5 if group == "large" else 2,
+            get_fill_color=color + [60],
+            get_line_color=color + [230],
+            line_width_min_pixels=1.5,
         ))
-        groups.append({"id": group, "label": label, "layer_ids": [layer_id], "color": COLORS[group]})
+        groups.append({"id": group, "label": label, "layer_ids": [layer_id], "color": color})
     layers.append(pdk.Layer(
         "ScatterplotLayer", overview.markers, id="overview-city-markers",
         pickable=True, filled=True, stroked=True,
         get_position="position", get_radius=1, radius_min_pixels=7,
-        get_fill_color=COLORS["cities"] + [255],
+        get_fill_color=CITY_COLOR + [255],
         get_line_color=[90, 40, 0, 255], line_width_min_pixels=1,
     ))
     groups[-1]["layer_ids"].append("overview-city-markers")
     if wms is not None:
         groups.append({"id": "background", "label": "WMS background", "layer_ids": ["airgap-wms-background"]})
-    bounds = _map_bounds(overview.large)
+    bounds = views[f"region {overview.selected_preset}"]
     deck = build_interactive_deck(
         layers,
         pdk.ViewState(longitude=(bounds[0][0] + bounds[1][0]) / 2,
@@ -170,6 +178,6 @@ def build_region_overview_deck(overview: RegionOverview, *, wms: WmsSettings | N
     )
     controls = {"groups": groups,
                 "description": f"Country extent: {overview.extent_label}. Cities: land only.",
-                "views": {"large": bounds, "medium": _map_bounds(overview.medium)},
+                "views": views, "initial_bounds": bounds,
                 "cities": overview.city_views}
     return deck, controls

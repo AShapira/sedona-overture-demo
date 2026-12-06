@@ -106,14 +106,18 @@ assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'NOTEBOOK_MAP_TIMEOUT_MS 
             }
             report.viewButtons.push({name: await button.getAttribute('data-view'), view});
           }
-          if (report.initial.layers.some(layer => ['world-water-transportation', 'world-flight-routes'].includes(layer.id))) {
-            if (process.env.NOTEBOOK_MAP_SCREENSHOTS !== 'false') {
+          const lineLayer = await page.evaluate(() => jsonInput.layers.find(layer =>
+            ['world-water-transportation', 'world-flight-routes'].includes(layer.id) ||
+            (layer.pickable && layer.data?.features?.[0]?.properties?.road_id &&
+             layer.data.features[0].geometry?.type === 'LineString'))?.id);
+          if (lineLayer) {
+            if (process.env.NOTEBOOK_MAP_SCREENSHOTS !== 'false' && lineLayer.startsWith('world-')) {
               await page.screenshot({path: path.join(directory, name.replace('.html', '-world.png'))});
             }
-            // Many ferry segments are smaller than one pixel in a world view.
+            // Short roads and ferry segments can be smaller than a pixel in the overview.
             // Zoom to a real route before testing precise zero-radius picking.
-            report.hoverFocus = await page.evaluate(() => {
-              const layer = jsonInput.layers.find(l => ['world-water-transportation', 'world-flight-routes'].includes(l.id));
+            report.hoverFocus = await page.evaluate(id => {
+              const layer = jsonInput.layers.find(l => l.id === id);
               for (const feature of layer.data.features) {
                 const lines = feature.geometry.type === 'LineString'
                   ? [feature.geometry.coordinates] : feature.geometry.coordinates;
@@ -128,10 +132,10 @@ assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'NOTEBOOK_MAP_TIMEOUT_MS 
                 deck.setProps({initialViewState: {longitude: fitted.longitude, latitude: fitted.latitude,
                   zoom: fitted.zoom, bearing: 0, pitch: 0}});
                 window.routeHoverFeature = feature;
-                return {source_id: feature.properties.source_id, bounds};
+                return {source_id: feature.properties.source_id ?? feature.properties.road_id, bounds};
               }
               throw new Error('No suitable route found for hover test');
-            });
+            }, lineLayer);
             await page.waitForTimeout(500);
           }
           // Exercise picking at actual feature coordinates, with bounded GPU reads.

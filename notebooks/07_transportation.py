@@ -17,7 +17,7 @@ from overture_lab.spark import create_sedona
 from overture_lab.regions import resolve_scale_regions
 from overture_lab.lesson import inspect_type
 
-REGION_PRESET = "medium"  # choose "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True  # False selects land-only country boundaries
 settings = load_settings(
     region_preset=REGION_PRESET,

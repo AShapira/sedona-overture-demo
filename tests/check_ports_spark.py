@@ -155,8 +155,8 @@ def main():
                         'OUTPUT_PATH = Path(overture_lab.__file__).resolve().parents[2] / "exports/region_ports.geoparquet"',
                         f"OUTPUT_PATH = Path({str(target)!r})")
                     cell.source = cell.source.replace('BASEMAP_MODE = "configured"', 'BASEMAP_MODE = "none"')
-            with patch.dict(os.environ, {"OVERTURE_RELEASE_URI": release, "MEDIUM_STATE_CODES": '["AA"]',
-                                         "LARGE_REGION_STATE_CODES": "", "SMALL_CITIES": '[{"name":"Fixture","state_code":"AA"}]',
+            with patch.dict(os.environ, {"OVERTURE_RELEASE_URI": release, "REGION_PRESETS": '[{"name":"fixture","state_codes":["AA"]}]', "DEFAULT_REGION_PRESET": "fixture",
+                                         "SMALL_CITIES": '[{"name":"Fixture","state_code":"AA"}]',
                                          "MAP_FEATURE_LIMIT": "20", "SMALL_SAMPLE_LIMIT": "100",
                                          "SEDONA_SPARK_LOCAL_CORES": "2", "SEDONA_SPARK_PARTITIONS": "4", "SEDONA_SPARK_DRIVER_MEMORY": "4g"}):
                 NotebookClient(notebook, timeout=180, kernel_name="python3").execute()

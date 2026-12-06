@@ -27,11 +27,11 @@ only collect explicitly bounded results for tables or maps.
 | `10_standalone_sedonaspark_clipped_roads` | Regional whole-road selection, named S3 exports, large maps |
 | `11_world_airports_and_medium_runways` | Worldwide canonical airport infrastructure, regional runways, named GeoParquet exports and maps |
 | `12_road_6_transportation_model` | Deep Road 6 route identity, directional segment graph, linear references, statistics and offline maps |
-| `13_region_overview` | Medium, large, and city boundaries together, layer controls, city navigation, public or internal WMS |
+| `13_region_overview` | All named region presets and city boundaries together, layer controls, city navigation, public or internal WMS |
 | `14_landmass_and_oceans` | Physical coastline surfaces, land/water masks including inland water, exact GeoParquet, indexed GeoPackages, GeoServer styles and offline previews |
 | `15_world_countries` | Worldwide land-country polygons, offline interactive map, one full-resolution local or S3 GeoParquet file |
 | `16_region_ports` | Regional port sites/candidates and maritime components, interactive map, one local GeoParquet file |
-| `17_reconstructing_major_roads` | Complete medium-region motorway/trunk/primary carriageways, Road 6 before/after, source membership, diagnostics, optional GeoParquet |
+| `17_reconstructing_major_roads` | Complete regional motorway/trunk/primary carriageways, Road 6 before/after, source membership, diagnostics, optional GeoParquet |
 | `18_city_roads` | City boundary plus metric buffer, complete road-class selection, counts and offline interactive map; Ofakim example |
 | `19_world_water_transportation` | All worldwide water transportation segments, one complete GeoParquet export, and an offline interactive world map |
 | `20_world_flight_routes` | PlaneQuery 2026 Q3 inferred connections, complete geodesic GeoParquet, and an offline map of recurring pairs |
@@ -140,6 +140,26 @@ to use the existing local/S3 export settings. The output is one verified
 road fields. Detailed source intervals and reconstruction diagnostics remain
 separate tables.
 
+For `sg-id-my` on release `2026-07-22.0`, set the following in notebook 17’s
+configuration cell. The full territorial selection has 470,814 source segments,
+1,142,833 connector references, and 3,876,549 vertices. Reconstruction runs
+in the Python driver process alongside the Spark JVM. The verified run used
+a 34 GiB container with a 9 GiB Spark driver heap.
+
+```python
+REGION_PRESET = "sg-id-my"
+GRAPH_LIMITS = ReconstructionLimits(
+    segments=500_000, connector_references=1_250_000,
+    vertices=4_000_000, pieces=1_500_000,
+)
+```
+
+Three segments in this release have distinct connector IDs at the same reported
+linear position. When a connector matches a unique source vertex exactly,
+reconstruction uses its WGS84 distance along the original line. The
+`corrected_connector_reference` diagnostic records the segment, connector,
+reported position, and recovered position.
+
 Validate the new lesson alone with local output and retained evidence:
 
 ```bash
@@ -147,7 +167,7 @@ python3 scripts/validate-notebooks.py --notebooks 17 \
   --run-dir .artifacts/road-reconstruction/validation
 ```
 
-This preserves the medium preset for notebook 17, verifies deterministic results,
+This uses notebook 17’s selected preset, verifies deterministic results,
 retains membership and diagnostics as Parquet, checks Road 6, and verifies exact
 export read-back. Run `scripts/check-notebook-maps.cjs` against its attempt folder
 for offline browser checks. Geometry fixtures run in the pinned Sedona image:
@@ -159,7 +179,7 @@ independently audits interval coverage, connector joins, source vertices, length
 and covering-box values using Arrow/Shapely; it does not call the reconstruction
 implementation.
 
-Notebook 16 uses the configured medium region (or the editable large preset),
+Notebook 16 uses the selected region preset,
 including territorial waters by default. It scans Base land use, infrastructure,
 water, and Places without an analytical sample limit. Explicit classifications
 and maritime tags are separated from name-based candidates; piers, quays,
@@ -279,9 +299,9 @@ python3 scripts/validate-notebooks.py \
   --release-dir /absolute/path/to/overture/release/2026-07-22.0
 ```
 
-The runner uses the large regional preset and territorial waters for existing
-regional lessons, preserves worldwide and Road 6 scopes, and keeps notebook 17
-at medium scale. It executes every cell in a fresh, network-disabled
+The runner honors each regional notebook’s preset selection and enables territorial
+waters for regional lessons. Worldwide and Road 6 lessons retain their own scopes.
+It executes every cell in a fresh, network-disabled
 container, reads the source release through a read-only mount, and writes exports,
 executed notebooks, HTML maps, logs, effective configuration, source hashes, and
 read-back reports below `.artifacts/notebooks-10-16/<run-id>/`. Export verification
@@ -327,12 +347,10 @@ route-scoped directional feature lengths. Static and interactive maps remain
 offline unless the optional internal WMS is configured, and the lesson never
 writes a derivative dataset.
 
-Notebook 13 compares `MEDIUM_STATE_CODES`, `LARGE_REGION_STATE_CODES`, and
-`SMALL_CITIES` on one interactive map. It requires the large-region configuration
-and reads only division data. Green shows large, purple medium, and orange cities
-with markers visible at regional scale. Checkboxes toggle each group and the
-background. Buttons fit large, medium, or the city selected in the dropdown;
-hover shows names, codes, and membership. These controls do not rerun Spark.
+Notebook 13 compares every named preset in `REGION_PRESETS` and the configured
+`SMALL_CITIES` on one interactive map. It opens on the selected preset. Each
+preset has its own layer and zoom button. The city dropdown fits an individual
+city. Hover shows names, codes, and membership across overlapping regions.
 
 Regional notebooks expose `INCLUDE_TERRITORIAL_WATERS = True` and pass it to
 `load_settings(include_territorial_waters=...)`. The default uses Overture's
@@ -610,17 +628,18 @@ Important variables are documented in `.env.example`. In particular:
   `s3a://...` URI for an S3-compatible store.
 - `SEDONA_SPARK_LOCAL_CORES`, `SEDONA_SPARK_DRIVER_MEMORY`, and
   `SEDONA_SPARK_PARTITIONS` control the local Spark session.
-- `MEDIUM_STATE_CODES` is a required JSON string array. Its values match the
-  Overture `country` field; for example, `["IL","XW","XG"]`.
-- `LARGE_REGION_STATE_CODES` is an optional JSON string array with the same
-  validation rules. When supplied, it must include every medium code. Both
-  environment examples include a 28-code large preset; adjust it if you
-  configure a different medium region. Blank or unset keeps medium-only
-  configurations working.
+- `REGION_PRESETS` is a required JSON list of named country selections. For
+  example, `[{"name":"coast","state_codes":["IL","LB"]},{"name":"island","state_codes":["CY"]}]`.
+  Each name must be unique. Each list contains one or more distinct two-letter
+  Overture country codes. Different presets may overlap or be disjoint.
+- `DEFAULT_REGION_PRESET` is the exact name of the preset to use when a
+  notebook has no override, for example `island`. To migrate an existing
+  `.env`, move the lists from `MEDIUM_STATE_CODES` and `LARGE_REGION_STATE_CODES`
+  into named entries in `REGION_PRESETS` and set the default explicitly.
 - `SMALL_CITIES` is a required JSON array whose objects contain `name` and
   `state_code`, for example
   `[{"name":"City A","state_code":"AA"}]`. Names match English common names
-  exactly, and each code must also appear in `MEDIUM_STATE_CODES`.
+  exactly. Each city resolves by its own country code, independently of the presets.
 - `MEDIUM_SAMPLE_LIMIT`, `SMALL_SAMPLE_LIMIT`, and `MAP_FEATURE_LIMIT`
   separate medium, small, and browser-safe data sizes.
 - `WMS_URL` and JSON `WMS_LAYERS` optionally add an internal WMS background to
@@ -641,10 +660,10 @@ Important variables are documented in `.env.example`. In particular:
 
 ### Select a region within a notebook
 
-Notebooks 01–11 expose this setting before creating Spark:
+Notebooks 01–11, 13, 14, 16, and 17 expose this setting before creating Spark:
 
 ```python
-REGION_PRESET = "medium"  # choose "medium" or "large"
+REGION_PRESET = None  # Use DEFAULT_REGION_PRESET or enter a name from REGION_PRESETS.
 INCLUDE_TERRITORIAL_WATERS = True
 settings = load_settings(
     region_preset=REGION_PRESET,
@@ -652,11 +671,13 @@ settings = load_settings(
 )
 ```
 
-Set `REGION_PRESET = "large"` and rerun the notebook from its configuration
-cell to select `LARGE_REGION_STATE_CODES`. Each notebook defaults to medium
-and displays its selected preset and codes. Selecting large without its
-configuration raises an error before Spark starts. After editing `.env`,
-recreate the lab container to pass the new variable to its notebook kernels.
+The supplied `sg-id-my` preset selects Singapore (`SG`), Indonesia (`ID`), and
+Malaysia (`MY`). Set `REGION_PRESET = "sg-id-my"` to use it in one notebook.
+
+With the supplied configuration, `None` selects `medium`. To override the
+default for one notebook, enter a configured name such as `REGION_PRESET = "large"`
+and rerun from the configuration cell. After editing `.env`, recreate the lab
+container so its notebook kernels receive the new settings.
 
 The supplied large preset retains `IL,XW,XG,XH,XZ,LB,SY,JO` and adds Egypt
 (`EG`), Cyprus (`CY`), Turkiye (`TR`), Iraq (`IQ`), Iran (`IR`), Saudi Arabia
@@ -668,16 +689,15 @@ release, whose country areas must resolve in the selected extent mode for every
 selected code.
 
 `settings.region_state_codes` and `settings.region_state_label` describe the
-active selection; `settings.medium_state_codes` retains the medium definition.
+active selection. `settings.region_presets` maps all configured names to their codes.
 For compatibility, `ScaleRegions.medium`, `medium_bounds`, lesson `"medium"`
-keys, and `MEDIUM_SAMPLE_LIMIT` apply to the selected regional tier in either
+keys, and `MEDIUM_SAMPLE_LIMIT` apply to the selected regional tier for every
 preset. City selection and its limits remain unchanged. A larger region does
 not increase browser collection limits, but full regional scans and exports
 can process substantially more data.
 
 Notebook 10 records the selected codes in its boundary export. Notebook 11
-uses `medium_state_runways` or `large_state_runways` as its runway dataset
-name; its airport collection remains worldwide. Notebook 12 retains its
+uses `<preset>_state_runways` as its runway dataset name; its airport collection remains worldwide. Notebook 12 retains its
 specific Road 6 corridor.
 
 ### Windows/WSL resource sizing

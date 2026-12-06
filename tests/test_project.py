@@ -41,7 +41,8 @@ from overture_lab.visualize import _offline_deck_document  # noqa: E402
 
 
 SCALE_ENVIRONMENT = {
-    "MEDIUM_STATE_CODES": '["AA","bb"]',
+    "REGION_PRESETS": '[{"name":"coast","state_codes":["CC"]},{"name":"valley","state_codes":["AA","bb"]}]',
+    "DEFAULT_REGION_PRESET": "valley",
     "SMALL_CITIES": (
         '[{"name":"First City","state_code":"AA"},'
         '{"name":"Second City","state_code":"BB"}]'
@@ -105,11 +106,11 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_scale_configuration_is_required_and_normalised(self):
         with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(ValueError, "MEDIUM_STATE_CODES is required"):
+            with self.assertRaisesRegex(ValueError, "REGION_PRESETS is required"):
                 load_settings()
         with patch.dict(os.environ, test_environment(), clear=True):
             settings = load_settings()
-        self.assertEqual(settings.medium_state_codes, ("AA", "BB"))
+        self.assertEqual(settings.region_state_codes, ("AA", "BB"))
         self.assertEqual(
             settings.small_cities,
             (CitySpec("First City", "AA"), CitySpec("Second City", "BB")),
@@ -117,15 +118,20 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_invalid_scale_json_and_shapes_are_rejected(self):
         cases = [
-            ({"MEDIUM_STATE_CODES": "not-json"}, "valid JSON"),
-            ({"MEDIUM_STATE_CODES": "[]"}, "non-empty JSON array"),
-            ({"MEDIUM_STATE_CODES": '["AAA"]'}, "two-letter state code"),
-            ({"MEDIUM_STATE_CODES": '["AA","aa"]'}, "duplicates"),
+            ({"REGION_PRESETS": "not-json"}, "valid JSON"),
+            ({"REGION_PRESETS": "[]"}, "non-empty JSON array"),
+            ({"REGION_PRESETS": '[{"name":"valley"}]'}, "exactly name and state_codes"),
+            ({"REGION_PRESETS": '[{"name":" ","state_codes":["AA"]}]'}, "non-empty string"),
+            ({"REGION_PRESETS": '[{"name":"valley","state_codes":[]}]'}, "non-empty JSON array"),
+            ({"REGION_PRESETS": '[{"name":"valley","state_codes":["AAA"]}]'}, "two-letter state code"),
+            ({"REGION_PRESETS": '[{"name":"valley","state_codes":["AA","aa"]}]'}, "duplicates"),
+            ({"REGION_PRESETS": '[{"name":"a","state_codes":["AA"]},{"name":" a","state_codes":["CC"]}]'},
+             "duplicate preset name"),
             ({"SMALL_CITIES": "[]"}, "non-empty JSON array"),
             ({"SMALL_CITIES": '[{"name":"City"}]'}, "exactly name and state_code"),
             (
-                {"SMALL_CITIES": '[{"name":"City","state_code":"CC"}]'},
-                "must also appear",
+                {"SMALL_CITIES": '[{"name":"City","state_code":"CCC"}]'},
+                "two-letter state code",
             ),
             (
                 {
@@ -145,65 +151,31 @@ class ConfigurationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         load_settings()
 
-    def test_region_presets_select_codes_without_changing_medium_or_cities(self):
-        with patch.dict(
-            os.environ,
-            test_environment(LARGE_REGION_STATE_CODES='["AA","bb","cc"]'),
-            clear=True,
-        ):
-            medium = load_settings()
-            large = load_settings(region_preset="large")
-        self.assertEqual(medium.region_preset, "medium")
-        self.assertEqual(medium.region_state_codes, ("AA", "BB"))
-        self.assertEqual(large.region_state_codes, ("AA", "BB", "CC"))
-        self.assertEqual(large.large_region_state_codes, ("AA", "BB", "CC"))
-        self.assertEqual(large.medium_state_codes, medium.medium_state_codes)
-        self.assertEqual(large.medium_state_label, "AA, BB")
-        self.assertEqual(large.region_state_label, "AA, BB, CC")
-        self.assertEqual(large.small_cities, medium.small_cities)
-        self.assertEqual(large.medium_sample_limit, medium.medium_sample_limit)
-        self.assertEqual(large.public_dict()["region_preset"], "large")
-        self.assertEqual(
-            large.public_dict()["region_state_codes"], large.region_state_codes
-        )
+    def test_configured_default_and_notebook_override_are_independent(self):
+        with patch.dict(os.environ, test_environment(), clear=True):
+            override = load_settings(region_preset="coast")
+            default = load_settings()
+        self.assertEqual(default.region_preset, "valley")
+        self.assertEqual(default.region_state_codes, ("AA", "BB"))
+        self.assertEqual(override.region_state_codes, ("CC",))
+        self.assertEqual(override.region_state_label, "CC")
+        self.assertEqual(override.default_region_preset, "valley")
+        self.assertEqual(override.small_cities, default.small_cities)
+        self.assertEqual(override.public_dict()["region_preset"], "coast")
+        self.assertEqual(override.public_dict()["region_state_codes"], ("CC",))
 
-    def test_large_configuration_is_optional_until_selected(self):
-        for overrides in ({}, {"LARGE_REGION_STATE_CODES": "  "}):
-            with self.subTest(overrides=overrides), patch.dict(
-                os.environ, test_environment(**overrides), clear=True
+    def test_missing_or_unknown_default_is_rejected_even_with_override(self):
+        for value, message in [("", "DEFAULT_REGION_PRESET is required"), ("missing", "coast.*valley")]:
+            with self.subTest(value=value), patch.dict(
+                os.environ, test_environment(DEFAULT_REGION_PRESET=value), clear=True
             ):
-                self.assertEqual(load_settings().region_state_codes, ("AA", "BB"))
-                with self.assertRaisesRegex(
-                    ValueError, "LARGE_REGION_STATE_CODES is required"
-                ):
-                    load_settings(region_preset="large")
-
-    def test_invalid_large_configuration_is_rejected_for_either_preset(self):
-        cases = (
-            ("not-json", "valid JSON"),
-            ("[]", "non-empty JSON array"),
-            ('{"AA": true}', "non-empty JSON array"),
-            ('["AA","BB","CCC"]', "two-letter state code"),
-            ('["AA","BB",12]', "must be a string"),
-            ('["AA","BB","aa"]', "duplicates"),
-            ('["AA","CC"]', "missing: .*BB"),
-        )
-        for preset in ("medium", "large"):
-            for value, message in cases:
-                with self.subTest(preset=preset, value=value), patch.dict(
-                    os.environ,
-                    test_environment(LARGE_REGION_STATE_CODES=value),
-                    clear=True,
-                ):
-                    with self.assertRaisesRegex(ValueError, message):
-                        load_settings(region_preset=preset)
+                with self.assertRaisesRegex(ValueError, message):
+                    load_settings(region_preset="coast")
 
     def test_unknown_region_preset_is_rejected(self):
-        for preset in ("", "world", "Large", None):
-            with self.subTest(preset=preset), patch.dict(
-                os.environ, test_environment(), clear=True
-            ):
-                with self.assertRaisesRegex(ValueError, "region_preset must be"):
+        for preset in ("", "world", "Coast", []):
+            with self.subTest(preset=preset), patch.dict(os.environ, test_environment(), clear=True):
+                with self.assertRaisesRegex(ValueError, "Unknown region_preset.*coast.*valley"):
                     load_settings(region_preset=preset)
 
     def test_invalid_limit_order_is_rejected(self):
@@ -756,8 +728,8 @@ class NotebookTests(unittest.TestCase):
     def test_compose_requires_scale_configuration(self):
         for name in ("compose.yml", "compose.windows-s3-airgap.yml"):
             compose = (ROOT / name).read_text(encoding="utf-8")
-            self.assertIn("MEDIUM_STATE_CODES:?", compose)
-            self.assertIn("LARGE_REGION_STATE_CODES:-", compose)
+            self.assertIn("REGION_PRESETS:?", compose)
+            self.assertIn("DEFAULT_REGION_PRESET:?", compose)
             self.assertIn("SMALL_CITIES:?", compose)
             self.assertIn("MEDIUM_SAMPLE_LIMIT:?", compose)
             self.assertIn("SMALL_SAMPLE_LIMIT:?", compose)

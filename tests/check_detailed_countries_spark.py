@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--s3", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    for k, v in {"MEDIUM_STATE_CODES": '["AA"]', "SMALL_CITIES": '[{"name":"Fixture City","state_code":"AA"}]',
+    for k, v in {"REGION_PRESETS": '[{"name":"fixture","state_codes":["AA"]}]', "DEFAULT_REGION_PRESET": "fixture", "SMALL_CITIES": '[{"name":"Fixture City","state_code":"AA"}]',
                  "MEDIUM_SAMPLE_LIMIT": "20", "SMALL_SAMPLE_LIMIT": "10", "MAP_FEATURE_LIMIT": "10"}.items():
         os.environ.setdefault(k, v)
     settings = replace(load_settings(), write_derived=True, derived_output_mode="s3" if args.s3 else "local",
